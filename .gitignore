@@ -1,0 +1,9 @@
+*.ko
+*.o
+*.cmd
+*.symvers
+*.order
+*.mod*
+compile_commands.json
+.cache/
+
