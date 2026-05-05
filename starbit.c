@@ -30,6 +30,7 @@ struct wiimouse_dev {
     struct input_dev* in_dev;
     struct point points[4];
     struct accel accel;
+    int calib;
 };
 
 
@@ -98,8 +99,9 @@ static const struct hid_device_id wiimouse_ids[] = {
 };
 
 
-static int wiimote_ir_init(struct hid_device* hdev) {
+static int wiimote_ir_init(struct wiimouse_dev* wdev) {
 
+    struct hid_device* hdev = wdev->hdev;
     int ret = 0;
     __u8 enable_ir1[2] = { 0x13, 0x04};
     if ((ret = hid_hw_output_report(hdev, (__u8*)enable_ir1, 2)) < 0) {
@@ -152,6 +154,9 @@ static int wiimote_ir_init(struct hid_device* hdev) {
 
     ret = 0;
 
+    // complete calibration
+    wdev->calib = 0;
+
     return ret;
 }
 
@@ -198,9 +203,11 @@ static int wiimote_event(struct hid_device* hdev, struct hid_report* report, u8 
         input_report_key(in_dev, BTN_LEFT, 0);
         input_sync(in_dev);
     }
-    if (data[2] & 0x80) {
+    if (data[2] & 0x80 && wdev->calib == 0) {
+        //TODO: Need locking or not? Check if events are lock-safe or not
+        wdev->calib = 1;
         printk(KERN_DEBUG "HOME button was pressed, recalibrating IR\n");
-        wiimote_ir_init(hdev);
+        wiimote_ir_init(wdev);
     }
     return 0;
 }
@@ -212,6 +219,7 @@ static int wiimouse_probe(struct hid_device *hdev, const struct hid_device_id *i
     struct wiimouse_dev* wdev;
     wdev = devm_kzalloc(&hdev->dev, sizeof(struct wiimouse_dev), GFP_KERNEL);
     wdev->hdev = hdev;
+    wdev->calib = 0;
     struct input_dev* in_dev = input_allocate_device();
     if(in_dev == NULL) {
         return -1;
@@ -238,7 +246,7 @@ static int wiimouse_probe(struct hid_device *hdev, const struct hid_device_id *i
 
     wiimote_init(hdev);
     printk(KERN_DEBUG "starting ir init");
-    if ((ret = wiimote_ir_init(hdev)) != 0) return ret;
+    if ((ret = wiimote_ir_init(wdev)) != 0) return ret;
     hid_set_drvdata(hdev, wdev);
     /* Init done, device ready to use */
     printk(KERN_DEBUG "Hello I'm a wiimouse!");
